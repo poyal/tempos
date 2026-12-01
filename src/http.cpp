@@ -85,6 +85,15 @@ Response HttpClient::request(const std::wstring &host, const std::wstring &path,
     WinHttpCloseHandle(connection);
     return r;
   }
+  DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+  DWORD disableCookies = WINHTTP_DISABLE_COOKIES;
+  if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof redirect) ||
+      !WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &disableCookies, sizeof disableCookies)) {
+    r.error = GetLastError();
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    return r;
+  }
   auto lifetime = std::make_shared<ActiveRequest>();
   lifetime->handle = request;
   {
@@ -112,10 +121,6 @@ Response HttpClient::request(const std::wstring &host, const std::wstring &path,
     if (!token.stop_requested() && !complete.load())
       close();
   });
-  DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-  WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof redirect);
-  DWORD disableCookies = WINHTTP_DISABLE_COOKIES;
-  WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &disableCookies, sizeof disableCookies);
   DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE;
   // The small Open-Meteo response stays below the same body limit without compression.
   // Some Windows builds abort decompression of its streamed response after HTTP 200.

@@ -69,7 +69,7 @@ SignedPackage readSignedPackage(const fs::path &folder, std::string_view key) {
   require(crypto_ed25519_check(reinterpret_cast<const uint8_t *>(signature->data()), publicKey,
                                reinterpret_cast<const uint8_t *>(body->data()), body->size()) == 0,
           "signature mismatch");
-  auto j = Json::parse(*body);
+  auto j = parseJson(*body);
   require(j.at("format") == "tempos-update-v1" && j.at("platform") == "win-x64" &&
               j.at("bytes").is_number_unsigned(),
           "update manifest format");
@@ -106,7 +106,7 @@ FileInventory readInventory(const fs::path &folder) {
   checkUpdatePath(folder, file);
   auto bytes = boundedRead(file);
   require(bytes.has_value(), "missing file inventory");
-  auto list = Json::parse(*bytes);
+  auto list = parseJson(*bytes);
   require(list.is_array() && !list.empty() && list.size() < 8192, "invalid file inventory");
   FileInventory files;
   std::set<std::wstring> names;

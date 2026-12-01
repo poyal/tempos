@@ -12,14 +12,14 @@
 ## 동일 파일 패키징
 
 ```powershell
-# 이미 검증한 out/release의 파일을 재빌드하지 않고 포장
+# 검증이 끝난 out/release의 앱과 센서 설치기를 그대로 포장
 ./scripts/package.ps1 -SkipBuild
 
 # 일반 E2E는 TestHost와 목업 API로 실행
 dotnet run --project tests/e2e/Tempos.E2E.csproj -c Release --no-build -- . --smoke
 ```
 
-`-SkipBuild` 없이 실행하면 새 빌드를 만들므로 이전 바이너리 검사 결과를 그대로 적용할 수 없다. 패키지 버전은 `CMakeLists.txt`·리소스·문서와 맞춘다. ZIP 파일명만으로 공개 릴리즈가 되지는 않는다.
+`build-sensors.ps1 -Test`는 센서 설치기를 만든 뒤 그 SHA-256을 포함한 Release 앱을 빌드한다. `-SkipBuild`는 이 두 파일의 일치 여부를 검사하고 그대로 포장한다. 새 빌드와 패키징을 함께 하려면 `package.ps1`을 인수 없이 실행한다. 패키지 버전은 `CMakeLists.txt`·리소스·문서와 맞춘다.
 
 ZIP에 실행 파일, `data/regions.json`, 사용자 README, docs, 외부 고지·라이선스가 포함되는지 확인한다. TestHost·개인 설정·캐시·키는 포함하지 않는다. 압축을 푼 실행 파일 SHA-256이 빌드한 Release 실행 파일과 같은지 확인한다.
 
@@ -29,7 +29,7 @@ ZIP에 실행 파일, `data/regions.json`, 사용자 README, docs, 외부 고지
 
 ## Windows 설치 EXE
 
-Unicode NSIS를 준비하고 `TEMPOS_MAKENSIS` 환경 변수 또는 `-NsisCompiler`로 `makensis.exe`를 지정한다. `.tools/nsis/Bin/makensis.exe`도 자동 인식한다. v0.1.0은 Passport의 로컬 도구와 같은 NSIS v3.04로 검증했다. NSIS 도구·런타임 라이선스 `COPYING`이 도구 루트에 있어야 한다.
+관리자 설치기의 임시 폴더 보안 수정이 포함된 Unicode NSIS 3.12 이상을 사용한다. `TEMPOS_MAKENSIS`는 앱과 센서 양쪽 컴파일러를 지정한다. 앱 설치기만 빌드할 때는 `-NsisCompiler`로도 지정할 수 있다. `.tools/nsis/Bin/makensis.exe`도 자동 인식한다. 도구 루트에 NSIS 라이선스 `COPYING`이 있어야 한다.
 
 ```powershell
 # 검증된 ZIP과 .zip.sha256을 입력으로 사용한다. 앱은 재빌드하지 않는다.
@@ -64,6 +64,8 @@ v0.1.6부터 아래 절차로 설치 EXE와 서명 패치 ZIP을 같은 릴리�
 | 앱 내 패치 | `Tempos-<버전>-win-x64-update.zip`, `update-win-x64.json`, `update-win-x64.json.sig` |
 | 무설치 배포 | `Tempos-<버전>-win-x64.zip`, 같은 이름의 `.zip.sha256` |
 | 배포 일괄 검증 | `SHA256SUMS.txt` |
+
+새 릴리즈의 서명된 메타데이터에는 패치·설치 EXE·무설치 ZIP의 SHA-256이 모두 들어간다. 이전 형식으로 배포한 버전의 EXE와 무설치 ZIP은 소스 저장소에 보관된 해당 버전의 공개 영수증으로 검증한다.
 
 1. 버전을 올리고 Release·ASan 핵심 검사와 격리된 Windows `--updates` E2E를 수행한다. 배포 바이너리는 저장소의 `resources/update-public-key.txt`를 사용한다. 첫 배포에서만 생성한 개인 키는 배포 담당 Windows 계정의 `%LocalAppData%\TemposRelease\update-ed25519.dpapi`에 있다. 다음 릴리즈는 같은 계정에서 기존 키로 서명한다. 개인 키는 Git과 릴리즈 자산에서 제외한다.
 2. 검증한 소스 커밋과 태그를 고정한다. `./scripts/package.ps1 -SkipBuild -Version <버전>`, `./scripts/package-installer.ps1 -Version <버전>`, `./scripts/update-signing-key.ps1 -Sign` 순서로 실행한다. 패치와 설치 EXE에 같은 파일 목록·제거 프로그램이 들어간다.

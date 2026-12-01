@@ -249,7 +249,14 @@ int main(int argc, char **argv) {
     auto sun = sunriseSunset(year{2026} / 10 / 7, 37.573, 126.979);
     check(sun.first > 5 && sun.first < 8 && sun.second > 17 && sun.second < 20, "Seoul sun plausibility");
     auto testRoot = std::filesystem::temp_directory_path() / (L"Tempos.CoreTests." + newId());
+    std::string nested = std::string(64, '[') + "0" + std::string(64, ']');
+    check(parseJson(nested).is_array(), "JSON accepts the maximum supported nesting");
+    throws([&] { parseJson("{\"extra\":" + nested + "}"); }, "JSON rejects extra nesting before caching or export");
     Store store(testRoot);
+    auto sibling = testRoot / L"layout.json.tmp";
+    check(atomicWrite(sibling, "existing") && atomicWrite(testRoot / L"layout.json", "layout") &&
+              boundedRead(sibling) == "existing" && boundedRead(testRoot / L"layout.json") == "layout",
+          "Atomic export preserves an existing sibling temporary file");
     check(store.save(settings), "atomic settings save");
     check(store.load().widgets[0].id == copy.id, "settings read");
     auto changed = settings;
@@ -262,7 +269,8 @@ int main(int argc, char **argv) {
     CloseHandle(locked);
     check(rejected && boundedRead(testRoot / L"settings.json") == savedBytes,
           "failed replace preserves complete previous settings");
-    check(!std::filesystem::exists(testRoot / L"settings.json.tmp"), "failed save removes temporary file");
+    for (const auto &entry : std::filesystem::directory_iterator(testRoot))
+      check(!entry.path().filename().wstring().starts_with(L".tempos-"), "failed save removes temporary files");
     check(store.save(changed), "save succeeds after file lock released");
     check(boundedRead(testRoot / L"settings.backup.json") == savedBytes,
           "backup contains previous valid settings");
@@ -463,6 +471,15 @@ int main(int argc, char **argv) {
     auto partial = calendar.read(calendarWidget, {});
     check(partial.status == Status::Stale && partial.calendar->events.size() == 2,
           "failed page retains full previous snapshot");
+    auto otherWidget = calendarWidget;
+    otherWidget.calendars = {L"work"};
+    auto otherCalendar = calendar.read(otherWidget, {});
+    check(otherCalendar.status == Status::Stale && otherCalendar.calendar->events.empty(),
+          "A widget cannot reuse the event cache for a different calendar selection");
+    store.saveSecret(L"calendar-refresh", "another-account-refresh");
+    CalendarService otherAccount(store, mockCalendar);
+    check(otherAccount.account().selected.empty() && otherAccount.read(calendarWidget, {}).calendar->events.empty(),
+          "Restart with a different credential cannot restore the previous account or events");
     calendar.disconnect();
     check(store.secret(L"calendar-refresh").empty() && store.secret(L"calendar-events").empty(),
           "disconnect clears private cache and token");

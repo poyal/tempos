@@ -6,9 +6,10 @@ namespace tempos {
 // JSON is bounded and versioned at the pipe boundary, not at the UI.
 TemperatureReading parseCpuTemperature(std::string_view response, double requestedAt);
 TemperatureReading gpuTemperature(LUID luid);
+inline constexpr wchar_t cpuSensorPipe[] = L"\\\\.\\pipe\\Tempos.Sensors.v1";
 class CpuTemperatureClient {
 public:
-  explicit CpuTemperatureClient(std::wstring pipeName = L"\\\\.\\pipe\\Tempos.Sensors.v1");
+  explicit CpuTemperatureClient(std::wstring pipeName = cpuSensorPipe);
   ~CpuTemperatureClient();
   void configure(bool enabled, int interval);
   TemperatureReading reading() const;

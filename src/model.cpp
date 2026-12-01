@@ -283,7 +283,7 @@ std::vector<Monitor> monitors() {
           result.work = m.rcWork;
           result.primary = (m.dwFlags & MONITORINFOF_PRIMARY) != 0;
           using GetDpiFn = HRESULT(WINAPI *)(HMONITOR, int, UINT *, UINT *);
-          static HMODULE lib = LoadLibraryW(L"shcore.dll");
+          static HMODULE lib = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
           static auto fn =
               lib ? reinterpret_cast<GetDpiFn>(GetProcAddress(lib, "GetDpiForMonitor")) : nullptr;
           UINT y = 96;

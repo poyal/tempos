@@ -65,7 +65,11 @@ foreach ($framework in $lock.dependencies.PSObject.Properties) {
     }
   }
 }
-$runtime = Join-Path $env:NUGET_PACKAGES 'microsoft.netcore.app.runtime.win-x64/10.0.12'
+$runtimeVersion = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.RuntimeFrameworkVersion
+$publishedVersion = (Get-Content -LiteralPath (Join-Path $payload 'Tempos.Sensors.runtimeconfig.json') -Raw |
+  ConvertFrom-Json).runtimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App'
+if ($publishedVersion.version -ne $runtimeVersion) { throw 'Published sensor runtime differs from the pinned version.' }
+$runtime = Join-Path $env:NUGET_PACKAGES "microsoft.netcore.app.runtime.win-x64/$runtimeVersion"
 Copy-Item -LiteralPath (Join-Path $runtime 'LICENSE.TXT') -Destination (Join-Path $payload 'licenses/dotnet-LICENSE.TXT')
 Copy-Item -LiteralPath (Join-Path $runtime 'THIRD-PARTY-NOTICES.TXT') -Destination (Join-Path $payload 'licenses/dotnet-THIRD-PARTY-NOTICES.TXT')
 [IO.File]::WriteAllLines((Join-Path $payload 'licenses/DEPENDENCIES.md'), $dependencyNotices, [Text.UTF8Encoding]::new($false))
@@ -78,7 +82,8 @@ foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File | Sort-Obje
   $relative = [IO.Path]::GetRelativePath($payload, $file.FullName)
   $dir = Split-Path $relative -Parent
   $install.Add('SetOutPath "$INSTDIR'+$(if ($dir) {'\'+(Quote-Nsis $dir)})+'"')
-  $install.Add('File "'+(Quote-Nsis $file.FullName)+'"')
+  $source = if ($file.FullName.StartsWith('\\')) {'\\?\UNC\'+$file.FullName.Substring(2)} else {'\\?\'+$file.FullName}
+  $install.Add('File "'+(Quote-Nsis $source)+'"')
   $uninstall.Add('Delete "$INSTDIR\'+(Quote-Nsis $relative)+'"')
   $manifest += @{path=$relative;sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
 }
@@ -89,10 +94,12 @@ $installFile = Join-Path $stage 'install.nsh'
 $uninstallFile = Join-Path $stage 'uninstall.nsh'
 [IO.File]::WriteAllLines($installFile, $install, [Text.UTF8Encoding]::new($true))
 [IO.File]::WriteAllLines($uninstallFile, $uninstall, [Text.UTF8Encoding]::new($true))
-$compiler = Join-Path $root '.tools/nsis/Bin/makensis.exe'
+$compiler = $env:TEMPOS_MAKENSIS
+if (-not $compiler) { $compiler = Join-Path $root '.tools/nsis/Bin/makensis.exe' }
 if (-not (Test-Path -LiteralPath $compiler)) { $compiler = (Get-Command makensis.exe).Source }
 $output = Join-Path $root 'out/release/Tempos.Sensors.Setup.exe'
 & $compiler /V3 /INPUTCHARSET UTF8 "/DSENSOR_OUT=$output" "/DSENSOR_INSTALL=$installFile" "/DSENSOR_UNINSTALL=$uninstallFile" "/DCONTROLLER=$controller" "/DPAWN_INSTALLER=$pawn" (Join-Path $root 'installer/sensors.nsi')
 if ($LASTEXITCODE) { throw 'Sensor NSIS packaging failed.' }
+& (Join-Path $PSScriptRoot 'build.ps1') -Preset release -Target Tempos
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage 'files.json') -Encoding utf8
 Get-FileHash -LiteralPath $output -Algorithm SHA256

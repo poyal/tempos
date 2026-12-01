@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 namespace tempos {
 using Json = nlohmann::json;
+Json parseJson(std::string_view input);
 Json widgetJson(const Widget &widget);
 Widget readWidget(const Json &json);
 Json settingsJson(const Settings &settings, bool exporting = false);

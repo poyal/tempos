@@ -239,7 +239,7 @@ Snapshot WeatherService::readOpenMeteo(const Widget &w, std::stop_token stop) {
         openBlockedUntil_ = now + std::max(900, response.retryAfter);
       if (!response.ok())
         throw std::runtime_error("NETWORK");
-      auto payload = Json::parse(response.body);
+      auto payload = parseJson(response.body);
       auto d = parseOpenMeteo(payload, now);
       openLast_[id] = std::move(d);
       openResponses_[id] = compactResponse(payload);

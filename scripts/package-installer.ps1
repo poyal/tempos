@@ -1,5 +1,5 @@
 param(
-  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.1.7',
+  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.1.8',
   [string]$PackageZip,
   [string]$NsisCompiler
 )
@@ -23,6 +23,7 @@ if(-not (Test-Path -LiteralPath (Join-Path $nsisRoot 'COPYING'))){$nsisRoot=Spli
 $stage=Join-Path $root ('artifacts/installer-'+[guid]::NewGuid().ToString('N'))
 Expand-Archive -LiteralPath $PackageZip -DestinationPath $stage
 $payload=Join-Path $stage "Tempos-$Version-win-x64"
+& (Join-Path $PSScriptRoot 'check-sensor-package.ps1') -Folder $payload
 $exe=Join-Path $payload 'Tempos.exe'
 $exeHash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 if((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $Version){throw 'Executable version differs from installer version.'}
@@ -55,7 +56,8 @@ foreach($file in $files){
   if($relative.StartsWith('..') -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Invalid payload path.'}
   $dir=Split-Path $relative -Parent
   $install.Add('SetOutPath "$INSTDIR'+$(if($dir){'\'+(Quote-Nsis $dir)})+'"')
-  $install.Add('File "'+(Quote-Nsis $file.FullName)+'"')
+  $source=if($file.FullName.StartsWith('\\')){'\\?\UNC\'+$file.FullName.Substring(2)}else{'\\?\'+$file.FullName}
+  $install.Add('File "'+(Quote-Nsis $source)+'"')
   $uninstall.Add('Delete "$INSTDIR\'+(Quote-Nsis $relative)+'"')
   $manifest += [ordered]@{path=$relative.Replace('\','/');length=$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash}
 }

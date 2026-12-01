@@ -1,4 +1,7 @@
 Unicode true
+!if "${NSIS_PACKEDVERSION}" < 0x03012000
+  !error "Tempos requires NSIS 3.12 or later for secure installer temporary directories."
+!endif
 !include MUI2.nsh
 !include LogicLib.nsh
 !include FileFunc.nsh

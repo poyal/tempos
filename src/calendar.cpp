@@ -9,9 +9,11 @@ namespace tempos {
 using namespace std::chrono;
 static std::string base64(const unsigned char *data, DWORD size) {
   DWORD n = 0;
-  CryptBinaryToStringA(data, size, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, nullptr, &n);
+  if (!CryptBinaryToStringA(data, size, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, nullptr, &n) || !n)
+    throw std::runtime_error("base64 size");
   std::string out(n, '\0');
-  CryptBinaryToStringA(data, size, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, out.data(), &n);
+  if (!CryptBinaryToStringA(data, size, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, out.data(), &n))
+    throw std::runtime_error("base64");
   out.resize(n);
   while (!out.empty() && (out.back() == '=' || out.back() == '\0'))
     out.pop_back();
@@ -73,34 +75,43 @@ Event parseEvent(const Json &j, const std::wstring &calendar, uint32_t color) {
 CalendarService::CalendarService(Store &s, HttpClient &h, bool fixture, Authorize authorize)
     : store_(s), http_(h), fixture_(fixture), authorize_(std::move(authorize)) {
   auto j = store_.loadPrivate(L"calendar-account");
+  auto refresh = store_.secret(L"calendar-refresh");
   try {
-    if (j.is_object()) {
+    if (!refresh.empty())
+      connection_ = pkceChallenge(refresh);
+    // Older profiles have no connection field. Their unscoped event cache is discarded on read.
+    if (j.contains("connection") && j.at("connection") != connection_)
+      connection_.clear();
+    if (!connection_.empty() && j.is_object()) {
       for (auto &c : j.value("calendars", Json::array()))
         account_.calendars.push_back({wide(c.at("id").get<std::string>()),
                                       wide(c.at("name").get<std::string>()),
                                       c.value("color", uint32_t(0x78b9ff))});
       for (auto &c : j.value("selected", Json::array()))
         account_.selected.push_back(wide(c.get<std::string>()));
+      if (j.contains("calendars") && !j.contains("connection"))
+        saveAccount(account_, connection_);
     }
   } catch (...) {
     account_ = {};
   }
-  account_.connected = !store_.secret(L"calendar-refresh").empty();
+  account_.connected = !connection_.empty();
   account_.status = account_.connected ? L"연결됨 · 조회 전용" : L"연결 안 됨";
 }
 CalendarAccount CalendarService::account() const {
   std::lock_guard g(mutex_);
   return account_;
 }
-void CalendarService::saveAccount() {
+bool CalendarService::saveAccount(const CalendarAccount &account, const std::string &connection) {
   Json j;
+  j["connection"] = connection;
   j["calendars"] = Json::array();
-  for (auto &c : account_.calendars)
+  for (auto &c : account.calendars)
     j["calendars"].push_back({{"id", utf8(c.id)}, {"name", utf8(c.name)}, {"color", c.color}});
   j["selected"] = Json::array();
-  for (auto &c : account_.selected)
+  for (auto &c : account.selected)
     j["selected"].push_back(utf8(c));
-  store_.savePrivate(L"calendar-account", j);
+  return store_.savePrivate(L"calendar-account", j);
 }
 void CalendarService::select(const std::vector<std::wstring> &fds) {
   std::lock_guard g(mutex_);
@@ -111,17 +122,21 @@ void CalendarService::select(const std::vector<std::wstring> &fds) {
       account_.selected.push_back(id);
   ++generation_;
   store_.eraseSecret(L"calendar-events");
-  saveAccount();
+  saveAccount(account_, connection_);
 }
 void CalendarService::disconnect() {
   http_.cancel();
   std::lock_guard g(mutex_);
+  clearAccount(L"연결 해제됨");
+}
+void CalendarService::clearAccount(const wchar_t *status) {
   ++generation_;
+  connection_.clear();
   SecureZeroMemory(access_.data(), access_.size());
   access_.clear();
   expiry_ = 0;
   account_ = {};
-  account_.status = L"연결 해제됨";
+  account_.status = status;
   store_.eraseSecret(L"calendar-refresh");
   store_.eraseSecret(L"calendar-account");
   store_.eraseSecret(L"calendar-events");
@@ -150,13 +165,11 @@ std::string CalendarService::token(std::stop_token stop) {
     if (generation != generation_)
       return {};
     if (r.status == 400 || r.status == 401) {
-      account_.connected = false;
-      account_.status = L"다시 연결하세요 · 인증 만료";
-      store_.eraseSecret(L"calendar-refresh");
+      clearAccount(L"다시 연결하세요 · 인증 만료");
     }
     throw std::runtime_error("token");
   }
-  auto j = Json::parse(r.body);
+  auto j = parseJson(r.body);
   std::lock_guard g(mutex_);
   if (generation != generation_)
     return {};
@@ -164,15 +177,20 @@ std::string CalendarService::token(std::stop_token stop) {
   expiry_ = nowUnix() + std::clamp(j.value("expires_in", 3600), 60, 86400);
   return access_;
 }
+static Response calendarRequest(HttpClient &http, const std::wstring &path, const std::string &access,
+                                std::stop_token stop) {
+  auto headers = L"Authorization: Bearer " + wide(access) + L"\r\n";
+  auto r = http.request(L"www.googleapis.com", path, L"GET", {}, headers, stop);
+  SecureZeroMemory(headers.data(), headers.size() * sizeof(wchar_t));
+  return r;
+}
 Response CalendarService::api(const std::wstring &path, std::stop_token stop) {
   if (nowUnix() < retryAt_)
     throw std::runtime_error("retry wait");
   auto access = token(stop);
   if (access.empty())
     throw std::runtime_error("not connected");
-  auto headers = L"Authorization: Bearer " + wide(access) + L"\r\n";
-  auto r = http_.request(L"www.googleapis.com", path, L"GET", {}, headers, stop);
-  SecureZeroMemory(headers.data(), headers.size() * sizeof(wchar_t));
+  auto r = calendarRequest(http_, path, access, stop);
   if (!r.ok()) {
     if (r.status == 429 || r.status >= 500)
       retryAt_ = nowUnix() + std::max(60, r.retryAfter);
@@ -207,7 +225,7 @@ static std::string decode(std::string_view input) {
   }
   return s;
 }
-void CalendarService::connect(std::stop_token stop) {
+void CalendarService::connect(const std::string &id, const std::string &secret, std::stop_token stop) {
   std::lock_guard requests(requestMutex_);
   retryAt_ = 0;
   uint64_t generation;
@@ -235,19 +253,22 @@ void CalendarService::connect(std::stop_token stop) {
     }
   } cleanup;
   try {
-    auto id = store_.secret(L"calendar-client");
     if (id.empty())
       throw std::runtime_error("client ID");
     cleanup.listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    BOOL exclusive = TRUE;
     if (cleanup.listener == INVALID_SOCKET ||
+        setsockopt(cleanup.listener, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&exclusive),
+                   sizeof exclusive) == SOCKET_ERROR ||
         bind(cleanup.listener, reinterpret_cast<sockaddr *>(&address), sizeof address) == SOCKET_ERROR ||
         listen(cleanup.listener, 2) == SOCKET_ERROR)
       throw std::runtime_error("listener");
     int len = sizeof address;
-    getsockname(cleanup.listener, reinterpret_cast<sockaddr *>(&address), &len);
+    if (getsockname(cleanup.listener, reinterpret_cast<sockaddr *>(&address), &len) == SOCKET_ERROR)
+      throw std::runtime_error("listener address");
     std::string redirect = "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port)) + "/callback",
                 verifier = randomToken(), state = randomToken();
     std::string url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + urlEncode(id) +
@@ -282,7 +303,9 @@ void CalendarService::connect(std::stop_token stop) {
       setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char *>(&timeout), sizeof timeout);
       std::string request;
       char buffer[2048];
-      while (request.size() < 8192 && request.find("\r\n\r\n") == std::string::npos) {
+      const auto clientDeadline = std::min(deadline, Clock::now() + 2s);
+      while (!stop.stop_requested() && Clock::now() < clientDeadline && request.size() < 8192 &&
+             request.find("\r\n\r\n") == std::string::npos) {
         int n = recv(client, buffer, sizeof buffer, 0);
         if (n <= 0)
           break;
@@ -290,7 +313,8 @@ void CalendarService::connect(std::stop_token stop) {
       }
       bool valid = false;
       auto end = request.find(' ', 4);
-      if (request.rfind("GET /callback?", 0) == 0 && end != std::string::npos) {
+      if (request.size() <= 8192 && request.find("\r\n\r\n") != std::string::npos &&
+          request.rfind("GET /callback?", 0) == 0 && end != std::string::npos) {
         std::map<std::string, std::string> fields;
         auto query = request.substr(14, end - 14);
         size_t start = 0;
@@ -304,7 +328,7 @@ void CalendarService::connect(std::stop_token stop) {
             break;
           start = amp + 1;
         }
-        valid = fields["state"] == state && !fields["code"].empty();
+        valid = fields["state"] == state && !fields["code"].empty() && !stop.stop_requested();
         if (valid)
           code = fields["code"];
       }
@@ -321,7 +345,6 @@ void CalendarService::connect(std::stop_token stop) {
     std::string body = "client_id=" + urlEncode(id) + "&code=" + urlEncode(code) +
                        "&code_verifier=" + verifier + "&redirect_uri=" + urlEncode(redirect) +
                        "&grant_type=authorization_code";
-    auto secret = store_.secret(L"calendar-client-secret");
     if (!secret.empty())
       body += "&client_secret=" + urlEncode(secret);
     auto r = http_.request(L"oauth2.googleapis.com", L"/token", L"POST", body,
@@ -329,50 +352,60 @@ void CalendarService::connect(std::stop_token stop) {
     SecureZeroMemory(body.data(), body.size());
     if (!r.ok())
       throw std::runtime_error("exchange");
-    auto j = Json::parse(r.body);
-    {
-      std::lock_guard g(mutex_);
-      if (generation != generation_)
-        return;
-      access_ = j.at("access_token").get<std::string>();
-      expiry_ = nowUnix() + j.value("expires_in", 3600);
-      if (!j.contains("refresh_token") ||
-          !store_.saveSecret(L"calendar-refresh", j.at("refresh_token").get<std::string>()))
-        throw std::runtime_error("refresh token");
-      account_.connected = true;
-    }
-    std::vector<Device> calendars;
+    auto j = parseJson(r.body);
+    auto access = j.at("access_token").get<std::string>();
+    auto refresh = j.at("refresh_token").get<std::string>();
+    if (access.empty() || refresh.empty())
+      throw std::runtime_error("missing credentials");
+    auto connection = pkceChallenge(refresh);
+    auto expiry = nowUnix() + std::clamp(j.value("expires_in", 3600), 60, 86400);
+    CalendarAccount next;
     std::string page;
+    std::set<std::string> seenPages;
     do {
-      auto result = api(L"/calendar/v3/users/me/"
+      auto result = calendarRequest(http_, L"/calendar/v3/users/me/"
                         L"calendarList?maxResults=250&showDeleted=false&minAccessRole=reader&fields="
                         L"nextPageToken,items(id,summary,backgroundColor)" +
                             (page.empty() ? L"" : L"&pageToken=" + wide(urlEncode(page))),
-                        stop);
-      auto list = Json::parse(result.body);
+                        access, stop);
+      if (!result.ok())
+        throw std::runtime_error("calendar list");
+      auto list = parseJson(result.body);
       for (auto &c : list.value("items", Json::array())) {
-        if (calendars.size() >= 250)
+        if (next.calendars.size() >= 250)
           throw std::runtime_error("calendar limit");
         uint32_t color = 0x78b9ff;
         auto hex = c.value("backgroundColor", std::string{});
         if (hex.size() == 7 && hex[0] == '#' &&
             hex.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos)
           color = uint32_t(std::stoul(hex.substr(1), nullptr, 16));
-        calendars.push_back(
+        next.calendars.push_back(
             {wide(c.at("id").get<std::string>()), wide(c.value("summary", std::string("캘린더"))), color});
       }
       page = list.value("nextPageToken", std::string{});
+      if (!page.empty() && (page.size() > 4096 || seenPages.size() >= 250 || !seenPages.insert(page).second))
+        throw std::runtime_error("calendar list pagination");
     } while (!page.empty() && !stop.stop_requested());
     {
       std::lock_guard g(mutex_);
-      if (generation != generation_)
+      if (generation != generation_ || stop.stop_requested())
         return;
-      account_.calendars = std::move(calendars);
-      account_.selected.clear();
-      if (!account_.calendars.empty())
-        account_.selected.push_back(account_.calendars.front().id);
-      account_.status = L"연결됨 · 조회 전용";
-      saveAccount();
+      next.connected = true;
+      if (!next.calendars.empty())
+        next.selected.push_back(next.calendars.front().id);
+      next.status = L"연결됨 · 조회 전용";
+      if (!saveAccount(next, connection))
+        throw std::runtime_error("save calendar connection");
+      if (!store_.saveSecret(L"calendar-client", id) || !store_.saveSecret(L"calendar-client-secret", secret) ||
+          !store_.saveSecret(L"calendar-refresh", refresh)) {
+        clearAccount(L"인증 정보를 저장하지 못했습니다. 다시 연결하세요.");
+        return;
+      }
+      store_.eraseSecret(L"calendar-events");
+      account_ = std::move(next);
+      connection_ = std::move(connection);
+      access_ = std::move(access);
+      expiry_ = expiry;
     }
   } catch (...) {
     setError(stop.stop_requested() ? L"연결 취소됨"
@@ -403,10 +436,12 @@ Snapshot CalendarService::read(const Widget &w, std::stop_token stop) {
   int64_t from = localMidnight(first, w.timezone), to = localMidnight(last, w.timezone);
   uint64_t generation;
   CalendarAccount account;
+  std::string connection;
   {
     std::lock_guard g(mutex_);
     generation = generation_;
     account = account_;
+    connection = connection_;
   }
   if (fixture_) {
     d->connected = d->complete = true;
@@ -440,10 +475,13 @@ Snapshot CalendarService::read(const Widget &w, std::stop_token stop) {
   } else if (!account.connected) {
     s.status = Status::Ready;
     d->complete = true;
-  } else
+  } else {
+    const auto &selected = w.calendars.empty() ? account.selected : w.calendars;
+    Json selection = Json::array();
+    for (const auto &id : selected)
+      selection.push_back(utf8(id));
     try {
       d->connected = true;
-      std::vector<std::wstring> selected = w.calendars.empty() ? account.selected : w.calendars;
       Json cached = Json::array();
       size_t bytes = 0;
       std::set<std::wstring> fds;
@@ -466,7 +504,7 @@ Snapshot CalendarService::read(const Widget &w, std::stop_token stop) {
           bytes += r.body.size();
           if (bytes > 3 * 1024 * 1024)
             throw std::runtime_error("event limit");
-          auto j = Json::parse(r.body);
+          auto j = parseJson(r.body);
           for (auto &item : j.value("items", Json::array())) {
             if (item.value("status", std::string{}) == "cancelled")
               continue;
@@ -502,14 +540,16 @@ Snapshot CalendarService::read(const Widget &w, std::stop_token stop) {
           s.calendar = std::make_shared<CalendarData>();
           return s;
         }
-        store_.savePrivate(L"calendar-events", {{"from", from}, {"to", to}, {"at", now}, {"items", cached}});
+        store_.savePrivate(L"calendar-events", {{"connection", connection}, {"selection", selection},
+                                               {"from", from}, {"to", to}, {"at", now}, {"items", cached}});
       }
       s.status = Status::Ready;
     } catch (...) {
       s.status = Status::Stale;
       auto cache = store_.loadPrivate(L"calendar-events");
       try {
-        if (cache.value("from", int64_t{}) == from && cache.value("to", int64_t{}) == to &&
+        if (cache.at("connection") == connection && cache.at("selection") == selection &&
+            cache.value("from", int64_t{}) == from && cache.value("to", int64_t{}) == to &&
             now - cache.value("at", int64_t{}) < 86400) {
           d->events.clear();
           for (auto &item : cache.at("items"))
@@ -524,6 +564,7 @@ Snapshot CalendarService::read(const Widget &w, std::stop_token stop) {
       }
       s.message = L"저장된 일정";
     }
+  }
   {
     std::lock_guard g(mutex_);
     if (generation != generation_)

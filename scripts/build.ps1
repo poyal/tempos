@@ -1,4 +1,5 @@
-param([ValidateSet('release','debug','asan')][string]$Preset = 'release', [switch]$Test, [switch]$Clean)
+param([ValidateSet('release','debug','asan')][string]$Preset = 'release', [switch]$Test, [switch]$Clean,
+      [ValidateSet('Tempos')][string]$Target)
 $ErrorActionPreference = 'Stop'
 $env:VSLANG = '1033'
 # Keep the compiler's localized include diagnostics and CMake's detector in the same encoding.
@@ -16,9 +17,11 @@ $ninjaDir = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
 $env:PATH = "$ninjaDir;$env:PATH"
 Push-Location $root
 try {
-  & $cmake --fresh --preset $Preset
+  if ($Target) { & $cmake --preset $Preset }
+  else { & $cmake --fresh --preset $Preset }
   if ($LASTEXITCODE) { throw 'CMake configure failed.' }
-  if ($Clean) { & $cmake --build --preset $Preset --clean-first }
+  if ($Target) { & $cmake --build --preset $Preset --target $Target }
+  elseif ($Clean) { & $cmake --build --preset $Preset --clean-first }
   else { & $cmake --build --preset $Preset }
   if ($LASTEXITCODE) { throw 'Build failed.' }
   if ($Test) {

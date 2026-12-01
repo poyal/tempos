@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Assets,[Parameter(Mandatory)][version]$Version,[Parameter(Mandatory)][version]$Previous,[string]$BootstrapExe)
+param([Parameter(Mandatory)][string]$Assets,[Parameter(Mandatory)][version]$Version,[Parameter(Mandatory)][version]$Previous,[string]$BootstrapExe,[string]$PreviousAssets)
 $ErrorActionPreference='Stop'
 $targetVersion=$Version.ToString(); $from=$Previous.ToString()
 $Assets=(Resolve-Path $Assets).Path
@@ -7,13 +7,21 @@ $registration='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tempos'
 $desktop=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Tempos.lnk'
 $menu=Join-Path ([Environment]::GetFolderPath('Programs')) 'Tempos'
 if((Test-Path $appKey) -or (Test-Path $registration) -or (Test-Path $desktop) -or (Test-Path $menu) -or (Get-Process Tempos -ErrorAction SilentlyContinue)){throw 'SKIP: existing current-user installation, process or shortcut.'}
+if(!$PreviousAssets){$PreviousAssets=$Assets}
+$PreviousAssets=(Resolve-Path -LiteralPath $PreviousAssets).Path
+$verifier=Join-Path $PSScriptRoot 'release-assets.cjs'
+& node $verifier $Assets $targetVersion
+if($LASTEXITCODE){throw 'Candidate release verification failed.'}
+& node $verifier $PreviousAssets $from --installer-only
+if($LASTEXITCODE){throw 'Previous installer verification failed.'}
 $work=Join-Path ([IO.Path]::GetTempPath()) ('tempos-release-'+[guid]::NewGuid().ToString('N'))
 $install=Join-Path $work '한글 설치'
 $data=Join-Path $work '시험 설정'
 $exe=Join-Path $install 'Tempos.exe'
 [IO.Directory]::CreateDirectory($data)|Out-Null
 function Install([version]$v){
-  $installer=Join-Path $Assets "Tempos-$v-win-x64.exe"
+  $folder=if($v -eq $Previous){$PreviousAssets}else{$Assets}
+  $installer=Join-Path $folder "Tempos-$v-win-x64.exe"
   $p=Start-Process -FilePath $installer -ArgumentList "/S /D=$install" -PassThru -Wait -WindowStyle Hidden
   if($p.ExitCode -or (Get-Item $exe).VersionInfo.ProductVersion -ne $v.ToString()){throw "Installation failed: $v"}
 }

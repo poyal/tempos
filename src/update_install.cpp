@@ -1,4 +1,5 @@
 #include "update_install.h"
+#include "sensor_setup.h"
 #include "startup.h"
 #include "test_isolation.h"
 #include <set>
@@ -112,7 +113,7 @@ Job load(const fs::path &dir) {
   checkUpdatePath(j.root, dir / L"job.json");
   auto data = boundedRead(dir / L"job.json", 16384);
   require(bool(data), "missing transaction");
-  j.request = Json::parse(*data);
+  j.request = parseJson(*data);
   j.app = wide(j.request.at("app").get<std::string>());
   j.token = wide(j.request.at("token").get<std::string>());
   j.from = j.request.at("previous");
@@ -146,16 +147,25 @@ fs::path pending(const fs::path &root) {
   require(validJobId(wide(*id)), "invalid pending transaction");
   return root / L"updates" / wide(*id);
 }
-void atomicCopy(const fs::path &source, const fs::path &dest, const Job &j) {
+void atomicCopy(const fs::path &source, const fs::path &dest, const std::string &expectedHash) {
+  require(expectedHash.size() == 64, "missing source hash");
   fs::create_directories(dest.parent_path());
-  auto temp = dest;
-  temp += L".tempos-" + j.id;
+  auto temp = dest.parent_path() / (L".tempos-" + newId() + L".tmp");
   checkUpdatePath(dest.parent_path(), temp);
-  require(CopyFileW(source.c_str(), temp.c_str(), FALSE), "copy update file");
-  if (!MoveFileExW(temp.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+  require(CopyFileW(source.c_str(), temp.c_str(), TRUE), "copy update file");
+  if (fileSha256(temp) != expectedHash ||
+      !MoveFileExW(temp.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     DeleteFileW(temp.c_str());
     throw std::runtime_error("replace update file");
   }
+}
+HANDLE launchUpdateRunner(const fs::path &app, const fs::path &dir, const std::wstring &args) {
+  const auto runner = dir / runnerName;
+  const auto hash = fileSha256(app);
+  atomicCopy(app, runner, hash);
+  HANDLE process{};
+  require(withVerifiedExecutable(runner, hash, [&] { process = launch(runner, args); }), "invalid update helper");
+  return process;
 }
 FileInventory managed(const fs::path &dir) {
   auto files = readInventory(dir);
@@ -200,9 +210,6 @@ void validateTargetFiles(const Job &j, const FileInventory &old, const FileInven
     require(old.contains(name) || !fs::exists(p), "unmanaged file collision");
     for (auto d = p.parent_path(); d != j.target(); d = d.parent_path())
       require(!fs::exists(d) || fs::is_directory(d), "unmanaged directory collision");
-    auto tmp = p;
-    tmp += L".tempos-" + j.id;
-    require(!fs::exists(tmp), "temporary filename collision");
   }
 }
 void backup(const Job &j, const FileInventory &old) {
@@ -226,7 +233,7 @@ void replace(const Job &j, const fs::path &source, const FileInventory &want, co
     checkUpdatePath(j.target(), j.target() / name);
     require(fileSha256(source / name) == hash, "update source hash");
     if (fileSha256(j.target() / name) != hash)
-      atomicCopy(source / name, j.target() / name, j);
+      atomicCopy(source / name, j.target() / name, hash);
   }
   for (auto &[name, hash] : previous) {
     if (want.contains(name))
@@ -249,8 +256,10 @@ void rollback(const Job &j) {
     auto from = j.dir / L"profile" / name, to = j.root / name;
     checkUpdatePath(j.root, to);
     if (fs::exists(from)) {
-      if (fileSha256(from) != fileSha256(to))
-        atomicCopy(from, to, j);
+      checkUpdatePath(j.dir, from);
+      auto hash = fileSha256(from);
+      if (hash != fileSha256(to))
+        atomicCopy(from, to, hash);
     } else if (fs::exists(to))
       fs::remove(to);
   }
@@ -327,12 +336,10 @@ bool beginUpdateInstall(const UpdateState &state, const fs::path &root, std::wst
                 pending(root).empty(),
             "update not ready");
     checkUpdatePath(root, dir);
-    auto runner = dir / runnerName;
-    require(CopyFileW(app.c_str(), runner.c_str(), FALSE), "copy updater");
 #ifdef TEMPOS_TEST_HOST
     auto dll = app.parent_path() / L"clang_rt.asan_dynamic-x86_64.dll";
     if (fs::exists(dll))
-      fs::copy_file(dll, dir / dll.filename(), fs::copy_options::overwrite_existing);
+      atomicCopy(dll, dir / dll.filename(), fileSha256(dll));
 #endif
     auto token = newId(), event = L"Local\\Tempos.Update." + token;
     Handle ready(CreateEventW(nullptr, TRUE, FALSE, (event + L".Ready").c_str()));
@@ -346,7 +353,7 @@ bool beginUpdateInstall(const UpdateState &state, const fs::path &root, std::wst
                                  {"pid", GetCurrentProcessId()},
                                  {"created", created(GetCurrentProcess())}}
                                 .dump());
-    Handle helper(launch(runner, L"--apply-update " + quote(dir / L"job.json")));
+    Handle helper(launchUpdateRunner(app, dir, L"--apply-update " + quote(dir / L"job.json")));
     HANDLE handles[] = {ready.value, helper.value};
     require(helper.value && WaitForMultipleObjects(2, handles, FALSE, 120000) == WAIT_OBJECT_0 &&
                 SetEvent(go.value),
@@ -374,7 +381,7 @@ bool resumeUpdate(const fs::path &root, std::wstring_view token) {
     // Windows keeps the helper executable locked until it exits.
     if (auto last = boundedRead(root / L"update-result.json", 16384)) {
       try {
-        auto previous = fs::path(wide(Json::parse(*last).at("jobFolder").get<std::string>()));
+        auto previous = fs::path(wide(parseJson(*last).at("jobFolder").get<std::string>()));
         if (validJobId(previous.filename().wstring()) && same(previous.parent_path(), root / L"updates")) {
           checkUpdatePath(root, previous);
           auto phase = boundedRead(previous / L"phase", 64);
@@ -399,11 +406,9 @@ bool resumeUpdate(const fs::path &root, std::wstring_view token) {
   if (updating.value)
     return true;
   // Launch only bytes copied from the currently executing, installed application.
-  require(CopyFileW(runningExecutable().c_str(), (dir / runnerName).c_str(), FALSE),
-          "refresh recovery helper");
   save(dir / L"recovery-parent.json",
        Json{{"pid", GetCurrentProcessId()}, {"created", created(GetCurrentProcess())}}.dump());
-  Handle helper(launch(dir / runnerName, L"--recover-update " + quote(dir / L"job.json")));
+  Handle helper(launchUpdateRunner(runningExecutable(), dir, L"--recover-update " + quote(dir / L"job.json")));
   require(helper.value != nullptr, "cannot recover transaction");
   return true;
 }
@@ -416,7 +421,7 @@ bool acknowledgeUpdate(const fs::path &root, bool healthy) {
       return false;
 #ifdef TEMPOS_TEST_HOST
     if (auto scenario = boundedRead(root / L"update-scenario.json", 16384);
-        scenario && Json::parse(*scenario).value("installerExit", 0) != 0)
+        scenario && parseJson(*scenario).value("installerExit", 0) != 0)
       return false;
 #endif
     save(j.dir / L"healthy", utf8(healthToken));
@@ -439,7 +444,7 @@ int runUpdateHelper(const fs::path &file, bool recover) {
       require(same(pending(j.root), dir), "wrong recovery");
       // Windows can keep the executable mapped after the desktop mutex is released.
       if (auto bytes = boundedRead(dir / L"recovery-parent.json", 1024)) {
-        auto initiator = Json::parse(*bytes);
+        auto initiator = parseJson(*bytes);
         Handle process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, initiator.at("pid").get<DWORD>()));
         if (processMatches(process.value, j.app, initiator.at("created")))
           require(WaitForSingleObject(process.value, 60000) == WAIT_OBJECT_0, "recovery requester still running");
@@ -506,7 +511,7 @@ int runUpdateHelper(const fs::path &file, bool recover) {
       replace(j, j.stage(), next, old);
 #ifdef TEMPOS_TEST_HOST
       if (auto scenario = boundedRead(j.root / L"update-scenario.json", 16384);
-          scenario && Json::parse(*scenario).value("installerExit", 0) == 17) {
+          scenario && parseJson(*scenario).value("installerExit", 0) == 17) {
         save(j.root / L"test-update-interrupted", "1");
         ExitProcess(17);
       }

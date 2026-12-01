@@ -4,6 +4,14 @@
 #include <fstream>
 #include <set>
 namespace tempos {
+Json parseJson(std::string_view input) {
+  // Bound nesting before building a tree that later cache and export operations traverse recursively.
+  return Json::parse(input, [](int depth, Json::parse_event_t event, Json &) {
+    if (depth >= 64 && (event == Json::parse_event_t::object_start || event == Json::parse_event_t::array_start))
+      throw std::runtime_error("JSON nesting limit");
+    return true;
+  });
+}
 static std::string str(const std::wstring &s) {
   return utf8(s);
 }
@@ -172,10 +180,9 @@ bool atomicWrite(const std::filesystem::path &p, const std::string &data) {
   std::filesystem::create_directories(p.parent_path(), ec);
   if (ec)
     return false;
-  auto temp = p;
-  temp += L".tmp";
+  auto temp = p.parent_path() / (L".tempos-" + newId() + L".tmp");
   HANDLE h =
-      CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+      CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE)
     return false;
   DWORD written = 0;
@@ -209,7 +216,7 @@ Settings Store::load() {
     if (!data)
       return {};
     try {
-      return readSettings(Json::parse(*data));
+      return readSettings(parseJson(*data));
     } catch (...) {
       return {};
     }
@@ -245,20 +252,21 @@ bool Store::save(const Settings &s) {
     auto old = boundedRead(file);
     if (old) {
       try {
-        readSettings(Json::parse(*old));
+        readSettings(parseJson(*old));
       } catch (...) {
         old.reset();
       }
     }
     auto backup = root_ / L"settings.backup.json";
-    auto link = root_ / L"settings.backup.link.tmp";
+    auto link = root_ / (L".tempos-" + newId() + L".link.tmp");
     // Our primary writes always replace the file. Keep its already-flushed previous
     // revision by inode, then publish that backup only after committing the new primary.
     bool linked = old && CreateHardLinkW(link.c_str(), file.c_str(), nullptr);
     bool saved = atomicWrite(file, bytes);
     if (saved && old && !(linked && MoveFileExW(link.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING)))
       atomicWrite(backup, *old); // Volumes without hard links keep the copy-based backup.
-    DeleteFileW(link.c_str()); // Also retire a temporary link left by an interrupted save.
+    if (linked)
+      DeleteFileW(link.c_str());
     return saved;
   } catch (...) {
     return false;
@@ -309,7 +317,7 @@ bool Store::savePrivate(const std::wstring &name, const Json &j) {
 Json Store::loadPrivate(const std::wstring &name) const {
   try {
     auto s = secret(name);
-    return s.empty() ? Json::object() : Json::parse(s);
+    return s.empty() ? Json::object() : parseJson(s);
   } catch (...) {
     return Json::object();
   }

@@ -117,7 +117,14 @@ internal static partial class Program
                 Quit(app!); app=Start(exe); Tab(4);
                 Check(AwaitUpdate()["phase"]!.GetValue<int>()==5,"Ready package survives a normal restart");
                 File.WriteAllText(Path.Combine(installDir,"added.txt"),"foreign");
+                string jobId=File.ReadAllText(Path.Combine(Data,"update-ready")).Trim();
+                string runner=Path.Combine(Data,"updates",jobId,"Tempos.UpdateTestRunner.exe");
+                File.WriteAllText(runner,"previous helper placeholder");
+                using var oldRunner=File.Open(runner,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
                 NativeButton(1703);
+                using var reader=new StreamReader(oldRunner);
+                Check(reader.ReadToEnd()=="previous helper placeholder" && new FileInfo(runner).Length==new FileInfo(exe).Length,
+                    "Retry publishes a complete helper while an existing reader keeps its original contents");
                 Check(!app.HasExited && File.ReadAllText(Path.Combine(installDir,"added.txt"))=="foreign" &&
                       !string.IsNullOrEmpty(UpdateState()["installError"]!.GetValue<string>()),"Unmanaged file collision detected before app shutdown");
                 File.Delete(Path.Combine(installDir,"added.txt"));

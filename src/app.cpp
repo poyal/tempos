@@ -1,6 +1,10 @@
 #include "app.h"
 #include "test_isolation.h"
 #include "update_install.h"
+#ifndef TEMPOS_TEST_HOST
+#include "sensor_digest.h"
+#include "sensor_setup.h"
+#endif
 #include <commctrl.h>
 #include <windowsx.h>
 #include <wtsapi32.h>
@@ -312,7 +316,7 @@ void App::updateControls() {
       : L"무설치 실행 중입니다. 변경 내역에서 새 ZIP을 받아 앱을 종료한 뒤 교체해 주세요.\r\n등록된 설치본은 이 창에서 변경하지 않습니다.");
   if (auto previous = boundedRead(store_.root() / L"update-result.json", 16384)) {
     try {
-      auto result = Json::parse(*previous);
+      auto result = parseJson(*previous);
       auto resultMessage = L"최근 업데이트 · " + wide(result.value("previous", std::string())) + L" → " + wide(result.at("version").get<std::string>()) + L"\r\n" + wide(result.at("message").get<std::string>());
       SetWindowTextW(control(1714), resultMessage.c_str());
     } catch (...) { SetWindowTextW(control(1714), L"이전 업데이트 결과를 읽을 수 없습니다."); }
@@ -368,27 +372,31 @@ void App::startSensorSetup(bool removing) {
   // TestHost never installs/removes a service or driver, including --live-system.
   DWORD result = ERROR_CANCELLED;
   if (auto bytes = boundedRead(store_.root() / L"sensor-setup-scenario.json", 4096)) {
-    try { result = Json::parse(*bytes).at("exitCode").get<DWORD>(); } catch (...) {}
+    try { result = parseJson(*bytes).at("exitCode").get<DWORD>(); } catch (...) {}
   }
   completeSensorSetup(result);
 #else
   wchar_t module[32768]{};
   if (!GetModuleFileNameW(nullptr, module, DWORD(std::size(module)))) return;
   auto exe = std::filesystem::path(module).parent_path() / L"Tempos.Sensors.Setup.exe";
-  if (!std::filesystem::is_regular_file(exe)) {
-    status(L"센서 설치 프로그램이 없어요. 센서 구성요소가 포함된 배포본을 사용하세요.");
-    sensorControls();
-    return;
-  }
   SHELLEXECUTEINFOW info{sizeof info};
-  info.fMask = SEE_MASK_NOCLOSEPROCESS;
+  info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
   info.hwnd = main_;
   info.lpVerb = L"runas";
   info.lpFile = exe.c_str();
   info.lpParameters = removing ? L"/REMOVE" : nullptr;
   info.nShow = SW_SHOWNORMAL;
-  if (!ShellExecuteExW(&info) || !info.hProcess) {
-    completeSensorSetup(GetLastError());
+  DWORD result = ERROR_SUCCESS;
+  if (!withVerifiedSensorSetup(exe, TEMPOS_SENSOR_SETUP_SHA256, [&] {
+        if (!ShellExecuteExW(&info))
+          result = GetLastError();
+      })) {
+    status(L"센서 설치 파일을 확인할 수 없습니다. 로컬 폴더의 원본 배포 파일로 다시 시도해 주세요.");
+    sensorControls();
+    return;
+  }
+  if (result != ERROR_SUCCESS || !info.hProcess) {
+    completeSensorSetup(result != ERROR_SUCCESS ? result : ERROR_INVALID_HANDLE);
     return;
   }
   sensorSetup_ = info.hProcess;
@@ -438,7 +446,7 @@ void App::findLocation() {
     LocationResult result{35.1796, 129.0756, {}};
     try {
       if (auto text = boundedRead(store_.root() / L"location-scenario.json")) {
-        auto scenario = Json::parse(*text);
+        auto scenario = parseJson(*text);
         result.latitude = scenario.value("latitude", result.latitude);
         result.longitude = scenario.value("longitude", result.longitude);
         result.error = wide(scenario.value("error", std::string{}));
@@ -1407,14 +1415,12 @@ void App::command(int id, int notification) {
       status(L"데스크톱 앱 OAuth 클라이언트 ID를 입력하세요.");
       return;
     }
-    store_.saveSecret(L"calendar-client", client);
     auto secret = utf8(input(1411));
-    store_.saveSecret(L"calendar-client-secret", secret);
     SetWindowTextW(control(1411), L"");
     EnableWindow(control(1412), FALSE);
     status(L"브라우저에서 조회 권한을 승인하세요. 최대 3분 동안 기다려요.");
-    actions_.post([this](std::stop_token token) {
-      calendar_.connect(token);
+    actions_.post([this, client = std::move(client), secret = std::move(secret)](std::stop_token token) {
+      calendar_.connect(client, secret, token);
       PostMessageW(main_, WM_ACTION, 1, 0);
     });
   } else if (id == 1413) {
@@ -1487,7 +1493,7 @@ void App::command(int id, int notification) {
           auto content = boundedRead(path);
           if (!content)
             throw std::runtime_error("read");
-          auto imported = readSettings(Json::parse(*content));
+          auto imported = readSettings(parseJson(*content));
           auto next = settings_;
           next.widgets = std::move(imported.widgets);
           next.theme = imported.theme;
@@ -1955,7 +1961,7 @@ void App::loadRegions() {
     content = boundedRead(L"data/regions.json", 4 * 1024 * 1024);
   try {
     if (content)
-      for (auto &r : Json::parse(*content)) {
+      for (auto &r : parseJson(*content)) {
         regions_.push_back({wide(r.at("name").get<std::string>()), r.at("nx").get<int>(),
                             r.at("ny").get<int>(), r.at("lat").get<double>(), r.at("lon").get<double>()});
       }

@@ -15,7 +15,7 @@ inline void mockApiLog(const std::filesystem::path &root, std::string endpoint, 
 }
 inline Json mockApiOptions(const std::filesystem::path &root) {
   if (auto text = boundedRead(root / L"api-scenario.json"))
-    return Json::parse(*text);
+    return parseJson(*text);
   return Json::object();
 }
 // RFC 8032 test vector 1. Only TestHost and unit tests compile this fixture.
@@ -30,7 +30,7 @@ inline std::string mockDigest(const std::string &bytes) {
 inline Response mockUpdateResponse(const std::filesystem::path &root, const std::wstring &host,
                                    const std::wstring &path, std::stop_token stop) {
   Json options = Json::object();
-  try { if (auto text = boundedRead(root / L"update-scenario.json", 16384)) options = Json::parse(*text); }
+  try { if (auto text = boundedRead(root / L"update-scenario.json", 16384)) options = parseJson(*text); }
   catch (...) { return {0, ERROR_INVALID_DATA}; }
   const bool check = host == updateHost && path == updateFeed;
   auto version = options.value("version", std::string(TEMPOS_VERSION_STRING));

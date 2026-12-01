@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Tempos VERSION 0.1.7 LANGUAGES C CXX RC)
+project(Tempos VERSION 0.1.8 LANGUAGES C CXX RC)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/resources/update-public-key.txt" TEMPOS_UPDATE_PUBLIC_KEY LIMIT_COUNT 1)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS resources/update-public-key.txt)
 if(TEMPOS_UPDATE_PUBLIC_KEY AND NOT TEMPOS_UPDATE_PUBLIC_KEY MATCHES "^[a-fA-F0-9]+$")
@@ -10,6 +10,14 @@ if(update_key_length AND NOT update_key_length EQUAL 64)
   message(FATAL_ERROR "Ed25519 public key must contain 64 hex digits")
 endif()
 configure_file(resources/version.h.in generated/version.h @ONLY)
+file(GLOB sensor_setup CONFIGURE_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/Tempos.Sensors.Setup.exe")
+set(sensor_digest "")
+if(sensor_setup)
+  file(SHA256 "${sensor_setup}" sensor_digest)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${sensor_setup}")
+endif()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/sensor_digest.h"
+  CONTENT "#pragma once\n#define TEMPOS_SENSOR_SETUP_SHA256 \"@sensor_digest@\"\n" @ONLY)
 # Ninja does not scan RC includes like C++ includes. Recompile VERSIONINFO when
 # the configured version changes, so About and Windows file properties agree.
 set_source_files_properties(resources/tempos.rc PROPERTIES
@@ -32,7 +40,7 @@ add_library(tempos_update_libs STATIC third_party/monocypher/monocypher.c third_
   third_party/miniz/miniz.c third_party/miniz/miniz_tinfl.c third_party/miniz/miniz_zip.c)
 target_include_directories(tempos_update_libs PUBLIC third_party/monocypher third_party/miniz)
 target_compile_definitions(tempos_update_libs PUBLIC MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
-add_library(tempos_core STATIC src/model.cpp src/storage.cpp src/providers.cpp src/temperature.cpp src/http.cpp src/weather.cpp src/open_meteo.cpp src/startup.cpp src/calendar.cpp src/location.cpp src/updates.cpp src/update_package.cpp)
+add_library(tempos_core STATIC src/model.cpp src/storage.cpp src/providers.cpp src/temperature.cpp src/sensor_setup.cpp src/http.cpp src/weather.cpp src/open_meteo.cpp src/startup.cpp src/calendar.cpp src/location.cpp src/updates.cpp src/update_package.cpp)
 target_include_directories(tempos_core PUBLIC src third_party "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(tempos_core PUBLIC tempos_update_libs pdh iphlpapi dxgi gdi32 crypt32 bcrypt winhttp ws2_32 advapi32 shell32 ole32 oleaut32 propsys windowsapp)
 set(APP_SOURCES src/main.cpp src/app.cpp src/settings.cpp src/render.cpp src/accessibility.cpp src/update_install.cpp resources/tempos.rc)

@@ -27,7 +27,7 @@ static bool digestValid(std::string_view value) {
 }
 UpdateRelease parseUpdateRelease(std::string_view text) {
   if (text.size() > 1024 * 1024) throw std::runtime_error("release too large");
-  auto j = Json::parse(text);
+  auto j = parseJson(text);
   if (j.at("draft").get<bool>() || j.at("prerelease").get<bool>()) throw std::runtime_error("not stable");
   UpdateRelease r;
   r.tag = j.at("tag_name").get<std::string>();

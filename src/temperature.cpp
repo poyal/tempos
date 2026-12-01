@@ -8,7 +8,7 @@ TemperatureReading parseCpuTemperature(std::string_view response, double request
   if (response.size() > 4096)
     return out;
   try {
-    auto j = Json::parse(response);
+    auto j = parseJson(response);
     if (j.at("version").get<int>() != 1)
       return out;
     auto status = j.at("status").get<std::string>();
@@ -50,13 +50,33 @@ struct Handle {
   HANDLE value = INVALID_HANDLE_VALUE;
   ~Handle() { if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value); }
 };
+DWORD sensorServicePid() {
+  auto manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!manager)
+    return 0;
+  auto service = OpenServiceW(manager, L"TemposSensors", SERVICE_QUERY_STATUS);
+  CloseServiceHandle(manager);
+  if (!service)
+    return 0;
+  SERVICE_STATUS_PROCESS status{};
+  DWORD bytes{};
+  bool running = QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, reinterpret_cast<BYTE *>(&status),
+                                      sizeof status, &bytes) && status.dwCurrentState == SERVICE_RUNNING;
+  CloseServiceHandle(service);
+  return running ? status.dwProcessId : 0;
+}
 TemperatureReading readPipe(const std::wstring &pipeName, int interval) {
   TemperatureReading unavailable{NAN, TemperatureStatus::Unavailable, 0};
   // GENERIC_WRITE includes FILE_CREATE_PIPE_INSTANCE, deliberately absent from
   // the service ACL. Request only the data access the client actually needs.
   Handle pipe{CreateFileW(pipeName.c_str(), FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, 0, nullptr,
-                          OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr)};
+                          OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr)};
   if (pipe.value == INVALID_HANDLE_VALUE)
+    return unavailable;
+  // The test fixture owns its pipe in-process. Production accepts only the running Windows service.
+  ULONG serverPid{};
+  if (!GetNamedPipeServerProcessId(pipe.value, &serverPid) || !serverPid ||
+      serverPid != (pipeName == cpuSensorPipe ? sensorServicePid() : GetCurrentProcessId()))
     return unavailable;
   Handle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
   if (!event.value)

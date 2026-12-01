@@ -108,7 +108,7 @@ std::vector<Json> kmaItems(const std::string &body) {
     }
     throw std::runtime_error("KMA:FORMAT");
   }
-  auto j = Json::parse(body);
+  auto j = parseJson(body);
   auto &r = j.at("response");
   auto code = r.at("header").value("resultCode", std::string{});
   if (code != "00")
@@ -139,7 +139,7 @@ std::vector<Json> WeatherService::fetch(const Widget &w, int product, std::stop_
                    base.date + base.time;
   auto old = cache_.find(id);
   if (old != cache_.end() && (product == 2 || nowUnix() - old->second.at < 600))
-    return Json::parse(old->second.items).get<std::vector<Json>>();
+    return parseJson(old->second.items).get<std::vector<Json>>();
   auto key = fixture_ ? std::string("fixture") : store_.secret(L"weather-key");
   if (key.empty())
     throw std::runtime_error("KEY_REQUIRED");
@@ -182,7 +182,7 @@ std::vector<Json> WeatherService::fetch(const Widget &w, int product, std::stop_
       if (transferred > 3 * 1024 * 1024)
         throw std::runtime_error("RESPONSE_LIMIT");
       auto values = kmaItems(response.body);
-      auto metadata = Json::parse(response.body).at("response").at("body");
+      auto metadata = parseJson(response.body).at("response").at("body");
       if (metadata.value("pageNo", page) != page)
         throw std::runtime_error("PAGE_MISMATCH");
       received += int(values.size());

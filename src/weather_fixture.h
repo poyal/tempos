@@ -9,7 +9,7 @@ inline HttpClient::Transport weatherFixture(const std::filesystem::path &root) {
     Json options = Json::object();
     try {
       if (auto text = boundedRead(root / L"weather-scenario.json"))
-        options = Json::parse(*text);
+        options = parseJson(*text);
     } catch (...) {
     }
     const auto now = nowUnix();

@@ -47,6 +47,7 @@ Open-Meteo의 작은 JSON 응답은 압축 협상 없이 받는다. 로컬 Windo
 ```powershell
 ./out/release/tempos_tests.exe
 ./out/release/tempos_tests.exe --live-weather
+./scripts/build-sensors.ps1 -Test
 ./scripts/package.ps1 -SkipBuild
 ```
 

@@ -22,7 +22,7 @@ FlaUI.UIA3 5.0.0 (MIT), Microsoft .NET SDK 및 Windows/Visual Studio SDK는 개�
 
 ## 선택 설치하는 CPU 센서 도우미
 
-Tempos.Sensors.Setup.exe에는 LibreHardwareMonitorLib 0.9.6(MPL-2.0), .NET 10.0.12 런타임 및 고정한 전이 의존성을 포함합니다. LibreHardwareMonitor 원본 소스는 [고정 커밋](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701)에서 제공하며 라이브러리 소스를 수정하지 않았습니다.
+Tempos.Sensors.Setup.exe에는 LibreHardwareMonitorLib 0.9.6(MPL-2.0), .NET 10.0.15 런타임 및 고정한 전이 의존성을 포함합니다. LibreHardwareMonitor 원본 소스는 [고정 커밋](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701)에서 제공하며 라이브러리 소스를 수정하지 않았습니다.
 
 서명된 PawnIO 2.2.0 공식 설치 파일도 포함합니다. 라이선스는 GPL-2.0-or-later이며 공식 [설치 배포본](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0), [드라이버 소스](https://github.com/namazso/PawnIO/tree/5cdf470831fdfff3f7f1d06363ca6b230f3bf35a), [모듈 소스](https://github.com/namazso/PawnIO.Modules)를 참조하세요. 빌드 시 설치 파일의 SHA-256과 Authenticode 서명을 검증합니다.
 
@@ -30,5 +30,5 @@ Tempos.Sensors.Setup.exe에는 LibreHardwareMonitorLib 0.9.6(MPL-2.0), .NET 10.0
 
 ## 업데이트 서명과 ZIP
 
-- Monocypher 4.0.2의 Ed25519 검증 코드를 사용합니다. 원본 커밋은 `0d85f98c9d9b0227e42cf795cb527dff372b40a4`입니다. 라이선스는 설치 폴더의 `licenses/Monocypher.md`에 있습니다.
-- miniz 3.0.2로 ZIP을 검사하고 압축을 풉니다. 원본 커밋은 `293d4db1b7d0ffee9756d035b9ac6f7431ef8492`입니다. 라이선스는 설치 폴더의 `licenses/miniz.txt`에 있습니다.
+- Monocypher 4.0.3의 Ed25519 검증 코드를 사용합니다. 원본 커밋은 `ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f`입니다. 라이선스는 설치 폴더의 `licenses/Monocypher.md`에 있습니다.
+- miniz 3.1.2로 ZIP을 검사하고 압축을 풉니다. 원본 커밋은 `77d0dce8627735138c51770d1799a1ef48f2117d`입니다. 라이선스는 설치 폴더의 `licenses/miniz.txt`에 있습니다.

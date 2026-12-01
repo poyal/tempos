@@ -1,4 +1,5 @@
 #include "updates.h"
+#include "sensor_setup.h"
 #include "api_fixture.h"
 #include <fstream>
 using namespace tempos;
@@ -22,6 +23,15 @@ void updateTests() {
   auto sample = root / L"hash-test.txt";
   atomicWrite(sample, "abc");
   check(fileSha256(sample) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "Installer SHA-256 matches independent standard vector");
+  bool launched = false;
+  check(!withVerifiedSensorSetup(sample, std::string(64, '0'), [&]{ launched = true; }) && !launched,
+        "A mismatched helper is rejected before requesting elevation");
+  check(withVerifiedSensorSetup(sample, fileSha256(sample), [&]{
+          launched = true;
+          auto writer = CreateFileW(sample.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+          if (writer != INVALID_HANDLE_VALUE) CloseHandle(writer);
+          check(writer == INVALID_HANDLE_VALUE, "The verified helper is locked during launch");
+        }) && launched, "Only matching helper bytes reach the launch callback");
   HttpClient http(mockApi(root));
   UpdateService service(http, root, [] {}, "0.1.3", mockUpdateKey);
   auto scenario = [&](Json j) { check(atomicWrite(root / L"update-scenario.json", j.dump()), "Update HTTP scenario written"); };
