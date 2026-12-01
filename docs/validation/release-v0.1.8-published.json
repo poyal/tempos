@@ -1,0 +1,65 @@
+{
+  "checkedAt": "2026-12-01T20:35:43.3280464+09:00",
+  "version": "v0.1.8",
+  "latest": true,
+  "sourceCommit": "0df9ba43447891ac4e309e4d4a1a951414872f97",
+  "sourceDirty": false,
+  "url": "https://github.com/poyal/tempos/releases/tag/v0.1.8",
+  "publishedAt": "2026-12-01T11:35:24Z",
+  "draftAssetsVerified": true,
+  "publicAuthentication": "none",
+  "appSha256": "F29AF92982EE847779B4339F51EA04E65304C1AD41EC3BC103DACF18DEDFAF00",
+  "patchFilesVerified": 337,
+  "signature": "Ed25519 verified against the checked-in Tempos public key",
+  "windowsVerification": "https://github.com/poyal/tempos/actions/runs/46637591050",
+  "assets": [
+    {
+      "name": "Tempos-0.1.8-win-x64.exe",
+      "bytes": 46585876,
+      "sha256": "8C83E516CD9DDD3BBE83F93C64736FE33592F127BF3CF617B408F7E67F29C8E0",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/Tempos-0.1.8-win-x64.exe"
+    },
+    {
+      "name": "Tempos-0.1.8-win-x64.zip",
+      "bytes": 51841359,
+      "sha256": "AC71C2622452F37DCB8CC362D8157DB2B25FE30C89E444AA3B312C8C48920488",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/Tempos-0.1.8-win-x64.zip"
+    },
+    {
+      "name": "Tempos-0.1.8-win-x64-update.zip",
+      "bytes": 51983285,
+      "sha256": "946BFED5754F9E32734DB4B1596ECED7DE95D1221333EB1D104A2F4F39148399",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/Tempos-0.1.8-win-x64-update.zip"
+    },
+    {
+      "name": "update-win-x64.json",
+      "bytes": 408,
+      "sha256": "CB9FE7A74A3827CDB7504F5BB9FAD8C4DA1BF652124E1E715AF133E96D672FD7",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/update-win-x64.json"
+    },
+    {
+      "name": "update-win-x64.json.sig",
+      "bytes": 64,
+      "sha256": "0B3637E2282F86E8CD2B1D94C76BE7E2BCE7F2B75478EF788480695356298D09",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/update-win-x64.json.sig"
+    },
+    {
+      "name": "Tempos-0.1.8-win-x64.exe.sha256",
+      "bytes": 92,
+      "sha256": "C08A6355D0D6B3FED4EE8E210BBC18D3B32859D097EC1B6A9B718BFE2E7897AB",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/Tempos-0.1.8-win-x64.exe.sha256"
+    },
+    {
+      "name": "Tempos-0.1.8-win-x64.zip.sha256",
+      "bytes": 92,
+      "sha256": "DE5B519FA551419C890AC3A8AB6CEC1DC70D01B5F7C1D1529FA02852CF99E2AF",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/Tempos-0.1.8-win-x64.zip.sha256"
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "bytes": 652,
+      "sha256": "8F1A361B9993AA043C327650CD77C6553479980FBCC058A41076DD2EF5859DC7",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.8/SHA256SUMS.txt"
+    }
+  ]
+}
