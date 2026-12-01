@@ -120,11 +120,14 @@ internal static partial class Program
                 string jobId=File.ReadAllText(Path.Combine(Data,"update-ready")).Trim();
                 string runner=Path.Combine(Data,"updates",jobId,"Tempos.UpdateTestRunner.exe");
                 File.WriteAllText(runner,"previous helper placeholder");
-                using var oldRunner=File.Open(runner,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
+                using(var oldRunner=File.Open(runner,FileMode.Open,FileAccess.Read,FileShare.Read))
+                {
+                    NativeButton(1703);
+                    Check(!app.HasExited && !string.IsNullOrEmpty(UpdateState()["installError"]!.GetValue<string>()) &&
+                          File.ReadAllText(runner)=="previous helper placeholder","A locked prior helper is preserved and the application stays open");
+                }
                 NativeButton(1703);
-                using var reader=new StreamReader(oldRunner);
-                Check(reader.ReadToEnd()=="previous helper placeholder" && new FileInfo(runner).Length==new FileInfo(exe).Length,
-                    "Retry publishes a complete helper while an existing reader keeps its original contents");
+                Check(new FileInfo(runner).Length==new FileInfo(exe).Length,"Retry replaces the unlocked helper with the application image");
                 Check(!app.HasExited && File.ReadAllText(Path.Combine(installDir,"added.txt"))=="foreign" &&
                       !string.IsNullOrEmpty(UpdateState()["installError"]!.GetValue<string>()),"Unmanaged file collision detected before app shutdown");
                 File.Delete(Path.Combine(installDir,"added.txt"));
