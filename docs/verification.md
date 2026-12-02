@@ -1,5 +1,9 @@
 # 검증 기록
 
+## Windows v0.1.9 센서 도우미 업데이트 안내 · 2026-12-02
+
+기존 센서 도우미의 업데이트 안내와 재시도를 격리된 Windows UI에서 확인했다. 실제 v0.1.8 설치본의 패치 적용과 공개 자산 8개의 서명·해시 검사도 통과했다. [릴리스 검증 결과](validation/release-v0.1.9.md) · [공개 파일별 해시](validation/release-v0.1.9-published.json)
+
 ## Windows v0.1.8 보안 릴리즈 · 2026-12-01
 
 v0.1.7 설치본의 패치 적용·재시작·제거와 사용자 파일 보존을 깨끗한 Windows 러너에서 확인했다. 공개 자산 8개의 크기·SHA-256과 서명된 메타데이터를 다시 검증했다. [릴리즈 검증 결과](validation/release-v0.1.8.md) · [공개 파일별 해시](validation/release-v0.1.8-published.json)

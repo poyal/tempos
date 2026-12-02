@@ -1,0 +1,100 @@
+{
+  "checkedAt": "2026-12-02T11:57:33.2323807+09:00",
+  "version": "v0.1.9",
+  "latest": true,
+  "sourceCommit": "62f019dec3dd9ceda7efd40ffb66a81a85d0dcc1",
+  "sourceDirty": false,
+  "url": "https://github.com/poyal/tempos/releases/tag/v0.1.9",
+  "publishedAt": "2026-12-02T02:57:23Z",
+  "draftAssetsVerified": true,
+  "publicAuthentication": "none",
+  "appSha256": "C1E7D677D305B4E91409155461B1C0BF2073C84DCF578421E187AB2DCFA0652C",
+  "patchFilesVerified": 340,
+  "compilerVersion": "v3.13",
+  "sensorHelperVersion": "1.0.1",
+  "sensorSetupSha256": "1F72F3EF835CB6FC4ED3FBEB0C62A9060A49CBC858DF126D2C232640E11E5186",
+  "signature": "Ed25519 verified against the checked-in Tempos public key",
+  "windowsVerification": "https://github.com/poyal/tempos/actions/runs/46798719550",
+  "e2e": [
+    {
+      "mode": "--updates",
+      "apiMode": "mock",
+      "started": "2026-12-02T11:51:08.4248066+09:00",
+      "completed": "2026-12-02T11:51:42.4629259+09:00",
+      "passed": 141,
+      "failed": 0,
+      "skipped": 0,
+      "preset": "release"
+    },
+    {
+      "mode": "--temperature",
+      "apiMode": "mock",
+      "started": "2026-12-02T11:51:42.6075756+09:00",
+      "completed": "2026-12-02T11:53:01.679738+09:00",
+      "passed": 508,
+      "failed": 0,
+      "skipped": 0,
+      "preset": "release"
+    },
+    {
+      "mode": "--updates",
+      "apiMode": "mock",
+      "started": "2026-12-02T11:53:03.9012842+09:00",
+      "completed": "2026-12-02T11:54:22.1460956+09:00",
+      "passed": 141,
+      "failed": 0,
+      "skipped": 0,
+      "preset": "asan"
+    }
+  ],
+  "assets": [
+    {
+      "name": "Tempos-0.1.9-win-x64.exe",
+      "bytes": 46574464,
+      "sha256": "0DF30041094996962A1B5F87DABE71F970C481AAD824B57D6728B4D19A583DFB",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/Tempos-0.1.9-win-x64.exe"
+    },
+    {
+      "name": "Tempos-0.1.9-win-x64.zip",
+      "bytes": 51832586,
+      "sha256": "2DC3901F9E3B82C68F8EA58F60856449E9F8397CE7B93A43BFB13E03A61F5350",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/Tempos-0.1.9-win-x64.zip"
+    },
+    {
+      "name": "Tempos-0.1.9-win-x64-update.zip",
+      "bytes": 51974535,
+      "sha256": "E3DE2A6BB565E04B9F64580E2DEED113F3297CDDB55B8805CF6199EF78107542",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/Tempos-0.1.9-win-x64-update.zip"
+    },
+    {
+      "name": "update-win-x64.json",
+      "bytes": 408,
+      "sha256": "94103DBCAF35C5844BB8A520A74210E0C4E1F64BF59CB544A49D72C6170C96AF",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/update-win-x64.json"
+    },
+    {
+      "name": "update-win-x64.json.sig",
+      "bytes": 64,
+      "sha256": "28839371A3339C74EA0C31589130087FFB895F0FEFCFDFF21A084B548C0751EB",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/update-win-x64.json.sig"
+    },
+    {
+      "name": "Tempos-0.1.9-win-x64.exe.sha256",
+      "bytes": 92,
+      "sha256": "4F132C51A9DBFA37DD9DDE734F1E4BA60080BD9BE894C40FA538704C1565A178",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/Tempos-0.1.9-win-x64.exe.sha256"
+    },
+    {
+      "name": "Tempos-0.1.9-win-x64.zip.sha256",
+      "bytes": 92,
+      "sha256": "D7342BACA65BBBF07974FD03D728103B34BA6DD59CFF45ED35759E3BA3693E05",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/Tempos-0.1.9-win-x64.zip.sha256"
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "bytes": 652,
+      "sha256": "FF73476FB4DFC7ECB99C38798EE70F16DA519F1B65F9C74053576BFDBA06330C",
+      "url": "https://github.com/poyal/tempos/releases/download/v0.1.9/SHA256SUMS.txt"
+    }
+  ]
+}
