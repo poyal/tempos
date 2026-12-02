@@ -110,6 +110,7 @@ constexpr Field fields[]{{1013, Preview, L""},
                          {1522, Section, L"CPU 온도"},
                          {1510, Check, L"CPU 온도 표시"},
                          {1511, Label, L""},
+                         {1514, Label, L""},
                          {1512, Button, L"센서 도우미 설치 / 복구"},
                          {1513, Button, L"센서 도우미 제거"},
                          {1523, Section, L"진단 및 관리"},
@@ -383,8 +384,10 @@ void App::selectTab(int page) {
           std::find(account.selected.begin(), account.selected.end(), c.id) != account.selected.end(), i);
     }
   }
-  if (page == 2)
+  if (page == 2 || page == 4) {
+    refreshSensorUpdate();
     sensorControls();
+  }
   if (page == 3)
     refreshLayouts();
   if (page == 4)
@@ -499,6 +502,10 @@ void App::updateViewport() {
       y += 40;
   };
   auto *widget = find(selected_);
+  if (tab_ == 2 || tab_ == 4) {
+    SetWindowTextW(control(1514), sensorUpdateNotice_.c_str());
+    SetWindowTextW(control(1512), sensorUpdateNotice_.empty() ? L"센서 도우미 설치 / 복구" : L"센서 도우미 업데이트");
+  }
   if (tab_ == 0) {
     SetWindowTextW(control(1204), settings_.edit ? L"정렬 종료" : L"정렬 모드");
     SetWindowTextW(control(1205), settings_.hidden ? L"모두 표시" : L"모두 숨기기");
@@ -634,12 +641,20 @@ void App::updateViewport() {
     start(1522);
     row(1510);
     row(1511);
+    if (!sensorUpdateNotice_.empty())
+      row(1514);
     actions({1512, 1513});
     finish();
     start(1523);
     actions({1505, 1506, 1507});
     finish();
   } else {
+    if (!sensorUpdateNotice_.empty()) {
+      start(1522);
+      row(1514);
+      actions({1512});
+      finish();
+    }
     start(1720);
     row(1700);
     row(1721);

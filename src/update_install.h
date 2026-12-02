@@ -2,6 +2,7 @@
 #include "updates.h"
 namespace tempos {
 std::filesystem::path runningExecutable();
+std::string fileVersion(const std::filesystem::path &exe);
 std::string updatePublicKey();
 bool installedUpdateTarget(const std::filesystem::path &);
 bool beginUpdateInstall(const UpdateState &, const std::filesystem::path &root, std::wstring &error);

@@ -232,13 +232,24 @@ int App::run() {
       fixture_, std::move(temperatureFixture));
   WTSRegisterSessionNotification(main_, NOTIFY_FOR_THIS_SESSION);
   tray(true);
+  refreshSensorUpdate();
+#ifndef TEMPOS_TEST_HOST
+  if (trayAdded_ && !sensorUpdateNotice_.empty()) {
+    auto info = tray_;
+    info.uFlags = NIF_INFO;
+    info.dwInfoFlags = NIIF_INFO;
+    wcscpy_s(info.szInfoTitle, L"CPU 온도 센서 도우미 업데이트");
+    wcscpy_s(info.szInfo, (sensorUpdateNotice_ + L"\n눌러서 업데이트를 확인하세요.").c_str());
+    Shell_NotifyIconW(NIM_MODIFY, &info);
+  }
+#endif
   updates_ = std::make_unique<UpdateService>(http_, store_.root(), [this] { PostMessageW(main_, WM_UPDATE, 0, 0); }, TEMPOS_VERSION_STRING, updatePublicKey());
   rebuild();
   if (visible_ || !store_.warning.empty() || !trayAdded_)
     openSettings();
   if (!store_.warning.empty())
     status(store_.warning);
-  if (afterUpdate_) {
+  if (afterUpdate_ || (!trayAdded_ && !sensorUpdateNotice_.empty())) {
     openSettings();
     selectTab(4);
   }
@@ -338,6 +349,29 @@ void App::openAboutLink(int id) {
     status(L"링크를 열지 못했습니다. 기본 브라우저 또는 메일 앱을 확인해 주세요.");
 #endif
 }
+void App::refreshSensorUpdate() {
+  sensorUpdateNotice_.clear();
+  try {
+#ifdef TEMPOS_TEST_HOST
+    auto installed = boundedRead(store_.root() / L"sensor-installed-version.txt", 64).value_or("");
+#else
+    constexpr auto key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TemposSensors";
+    wchar_t version[64]{};
+    DWORD bytes = sizeof version;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"DisplayVersion", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                     nullptr, version, &bytes) != ERROR_SUCCESS)
+      return;
+    auto installed = utf8(version);
+#endif
+    if (installed.empty()) return;
+    if (sensorBundleVersion_.empty())
+      sensorBundleVersion_ = fileVersion(runningExecutable().parent_path() / L"Tempos.Sensors.Setup.exe");
+    if (compareVersions(installed, sensorBundleVersion_) < 0)
+      sensorUpdateNotice_ = L"센서 도우미 업데이트 가능 · " + wide(installed) + L" → " + wide(sensorBundleVersion_);
+  } catch (const std::exception &) {
+    // An unreadable version cannot establish that the bundled helper is newer.
+  }
+}
 void App::sensorControls() {
   if (!control(1510)) return;
   SendMessageW(control(1510), BM_SETCHECK, settings_.cpuTemperatureEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -365,14 +399,30 @@ static bool sensorServiceRunning() {
   CloseServiceHandle(manager);
   return running;
 }
-void App::startSensorSetup(bool removing) {
+void App::startSensorSetup(SensorAction action) {
   if (sensorSetup_) return;
-  sensorRemoving_ = removing;
+  if (action == SensorAction::Update) {
+    refreshSensorUpdate();
+    if (sensorUpdateNotice_.empty()) {
+      sensorControls();
+      updateViewport();
+      return;
+    }
+  }
+  sensorAction_ = action;
 #ifdef TEMPOS_TEST_HOST
   // TestHost never installs/removes a service or driver, including --live-system.
   DWORD result = ERROR_CANCELLED;
   if (auto bytes = boundedRead(store_.root() / L"sensor-setup-scenario.json", 4096)) {
     try { result = parseJson(*bytes).at("exitCode").get<DWORD>(); } catch (...) {}
+  }
+  if (result == ERROR_SUCCESS) {
+    auto record = store_.root() / L"sensor-installed-version.txt";
+    if (action == SensorAction::Remove) {
+      std::error_code ignored;
+      std::filesystem::remove(record, ignored);
+    } else if (!sensorBundleVersion_.empty())
+      atomicWrite(record, sensorBundleVersion_);
   }
   completeSensorSetup(result);
 #else
@@ -384,7 +434,7 @@ void App::startSensorSetup(bool removing) {
   info.hwnd = main_;
   info.lpVerb = L"runas";
   info.lpFile = exe.c_str();
-  info.lpParameters = removing ? L"/REMOVE" : nullptr;
+  info.lpParameters = action == SensorAction::Remove ? L"/REMOVE" : nullptr;
   info.nShow = SW_SHOWNORMAL;
   DWORD result = ERROR_SUCCESS;
   if (!withVerifiedSensorSetup(exe, TEMPOS_SENSOR_SETUP_SHA256, [&] {
@@ -407,22 +457,28 @@ void App::startSensorSetup(bool removing) {
 void App::completeSensorSetup(DWORD result) {
   bool success = result == ERROR_SUCCESS;
 #ifndef TEMPOS_TEST_HOST
-  if (success && !sensorRemoving_) success = sensorServiceRunning();
+  if (success && sensorAction_ != SensorAction::Remove) success = sensorServiceRunning();
 #endif
-  if (success) {
+  refreshSensorUpdate();
+  if (success && sensorAction_ == SensorAction::Update) {
+    providers_->invalidate(Kind::Cpu);
+    status(sensorUpdateNotice_.empty() ? L"센서 도우미를 업데이트했어요."
+                                       : L"설치된 센서 도우미 버전을 확인하고 다시 업데이트해 주세요.");
+  } else if (success) {
     auto next = settings_;
-    next.cpuTemperatureEnabled = !sensorRemoving_;
+    next.cpuTemperatureEnabled = sensorAction_ == SensorAction::Install;
     if (commit(std::move(next))) {
       configure();
       providers_->invalidate(Kind::Cpu);
-      status(sensorRemoving_ ? L"센서 도우미를 제거했어요. 공유 PawnIO 드라이버는 유지합니다."
-                             : L"센서 도우미를 설치하고 CPU 온도를 켰어요.");
+      status(sensorAction_ == SensorAction::Remove ? L"센서 도우미를 제거했어요. 공유 PawnIO 드라이버는 유지합니다."
+                                                   : L"센서 도우미를 설치하고 CPU 온도를 켰어요.");
     }
   } else
     status(result == ERROR_CANCELLED || result == 2 ? L"센서 설치를 취소했어요. 기존 설정을 유지합니다."
-           : result == ERROR_SUCCESS_REBOOT_REQUIRED ? L"센서 설치 후 Windows 재시작이 필요합니다. 재시작 후 CPU 온도를 켜세요."
-           : L"센서 도우미 설치 실패 · 기존 설정을 유지합니다. 설치 / 복구로 다시 시도하세요.");
+           : result == ERROR_SUCCESS_REBOOT_REQUIRED ? L"Windows를 재시작한 뒤 센서 도우미 설치를 다시 진행해 주세요."
+           : L"센서 도우미 설치에 실패했어요. 기존 설정을 유지합니다. 다시 시도해 주세요.");
   sensorControls();
+  updateViewport();
 }
 void App::weatherControls() {
   SendMessageW(control(1403), CB_SETCURSEL, int(settings_.weatherProvider), 0);
@@ -1512,7 +1568,7 @@ void App::command(int id, int notification) {
   } else if (id == 1510) {
     if (checked(1510)) {
 #ifndef TEMPOS_TEST_HOST
-      if (!sensorServiceRunning()) { startSensorSetup(false); return; }
+      if (!sensorServiceRunning()) { startSensorSetup(SensorAction::Install); return; }
 #endif
     }
     auto next = settings_;
@@ -1522,8 +1578,10 @@ void App::command(int id, int notification) {
       providers_->invalidate(Kind::Cpu);
     }
     sensorControls();
-  } else if (id == 1512 || id == 1513)
-    startSensorSetup(id == 1513);
+  } else if (id == 1512)
+    startSensorSetup(sensorUpdateNotice_.empty() ? SensorAction::Install : SensorAction::Update);
+  else if (id == 1513)
+    startSensorSetup(SensorAction::Remove);
   else if (id == 1505)
     diagnose();
   else if (id == 1506)

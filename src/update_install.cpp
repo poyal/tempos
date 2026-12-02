@@ -64,20 +64,6 @@ HANDLE launch(const fs::path &exe, std::wstring args, DWORD *pid = nullptr) {
     *pid = pi.dwProcessId;
   return pi.hProcess;
 }
-std::string fileVersion(const fs::path &exe) {
-  DWORD ignored{};
-  auto size = GetFileVersionInfoSizeW(exe.c_str(), &ignored);
-  require(size && size < 1024 * 1024, "file version");
-  std::vector<char> bytes(size);
-  require(GetFileVersionInfoW(exe.c_str(), 0, size, bytes.data()), "file version");
-  VS_FIXEDFILEINFO *info{};
-  UINT n{};
-  require(VerQueryValueW(bytes.data(), L"\\", reinterpret_cast<void **>(&info), &n) && n >= sizeof *info &&
-              info->dwSignature == 0xfeef04bd && !LOWORD(info->dwFileVersionLS),
-          "invalid executable version");
-  return std::to_string(HIWORD(info->dwFileVersionMS)) + "." + std::to_string(LOWORD(info->dwFileVersionMS)) +
-         "." + std::to_string(HIWORD(info->dwFileVersionLS));
-}
 std::wstring mutexName(const fs::path &root) {
 #ifdef TEMPOS_TEST_HOST
   return L"Local\\Tempos.Test.Update." +
@@ -304,6 +290,20 @@ void restoreAndRestart(const Job &j, Handle &lock) {
 }
 std::wstring healthToken;
 } // namespace
+std::string fileVersion(const fs::path &exe) {
+  DWORD ignored{};
+  auto size = GetFileVersionInfoSizeW(exe.c_str(), &ignored);
+  require(size && size < 1024 * 1024, "file version");
+  std::vector<char> bytes(size);
+  require(GetFileVersionInfoW(exe.c_str(), 0, size, bytes.data()), "file version");
+  VS_FIXEDFILEINFO *info{};
+  UINT n{};
+  require(VerQueryValueW(bytes.data(), L"\\", reinterpret_cast<void **>(&info), &n) && n >= sizeof *info &&
+              info->dwSignature == 0xfeef04bd && !LOWORD(info->dwFileVersionLS),
+          "invalid executable version");
+  return std::to_string(HIWORD(info->dwFileVersionMS)) + "." + std::to_string(LOWORD(info->dwFileVersionMS)) +
+         "." + std::to_string(HIWORD(info->dwFileVersionLS));
+}
 fs::path runningExecutable() {
   wchar_t path[32768]{};
   auto n = GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));

@@ -13,12 +13,17 @@ internal static partial class Program
         void Payload(string dir, string app, string marker)
         {
             File.Copy(app, Path.Combine(dir,"Tempos.TestHost.exe"));
+            // Older installers lacked VERSIONINFO. The candidate supplies a real version resource.
+            var helper = Path.Combine(dir, "Tempos.Sensors.Setup.exe");
+            if (dir == stage) File.Copy(app, helper);
+            else File.WriteAllText(helper, "unversioned sensor setup fixture");
             File.WriteAllText(Path.Combine(dir, marker), marker);
             var files = Directory.GetFiles(dir).Select(p => new { path = Path.GetFileName(p), sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))) }).ToList();
             File.WriteAllText(Path.Combine(dir,"tempos-files.json"), System.Text.Json.JsonSerializer.Serialize(files));
         }
         Payload(installed, source, "obsolete.txt");
         Payload(stage, Path.Combine(binary,"Tempos.UpdateCandidate.exe"), "added.txt");
+        File.WriteAllText(Path.Combine(Data, "sensor-installed-version.txt"), "1.0.0");
         string runtime = Path.Combine(binary,"clang_rt.asan_dynamic-x86_64.dll");
         if (File.Exists(runtime)) File.Copy(runtime,Path.Combine(installed,Path.GetFileName(runtime)));
         File.WriteAllText(Path.Combine(installed,"user-note.txt"),"사용자 파일");
@@ -178,14 +183,44 @@ internal static partial class Program
                 Thread.Sleep(100);
             }
             Check(Window.Properties.ProcessId.Value==restartedPid,"Reopened About window belongs to restarted app");
-            Tab(4); AwaitUpdate();
             bool success=installerExit==0;
+            bool sensorNotice() => IsWindowVisible(GetDlgItem(Window.Properties.NativeWindowHandle,1514));
+            Check(sensorNotice() == success, "Reopened update page offers the newer bundled sensor helper only after a successful app update");
+            Tab(4); AwaitUpdate();
             Check(result["success"]!.GetValue<bool>()==success && result["previous"]!.GetValue<string>()==version,"Result recorded after verified startup or rollback");
             Check(FileVersionInfo.GetVersionInfo(exe).ProductVersion==(success?"99.0.0":version),"Running executable is the expected real version");
             Check(File.Exists(Path.Combine(installDir,"added.txt"))==success && File.Exists(Path.Combine(installDir,"obsolete.txt"))!=success,"Managed additions and removals follow installed version");
             Check(File.ReadAllText(Path.Combine(installDir,"user-note.txt"))=="사용자 파일","Unmanaged file preserved");
             Check(JsonNode.DeepEquals(saved,Settings()),"Rollbacks and successful update preserve settings");
             Check(Element(1714).Name.Contains(success?"완료했습니다":"복원했습니다"),"About displays the final installed or restored version");
+            if (success)
+            {
+                Check(Element(1514).Name.Contains("1.0.0 → 99.0.0") && Element(1512).Name == "센서 도우미 업데이트",
+                      "Installed and bundled helper versions are visible with a direct update action");
+                foreach (int code in new[] {1223, 3010, 1, 0})
+                {
+                    File.WriteAllText(Path.Combine(Data, "sensor-setup-scenario.json"), new JsonObject {["exitCode"] = code}.ToJsonString());
+                    NativeButton(1512);
+                    Check(sensorNotice() == (code != 0), "Helper notice remains until a successful update: " + code);
+                    Check(JsonNode.DeepEquals(saved, Settings()), "Helper update preserves CPU temperature opt-in and widget settings: " + code);
+                }
+                string record = Path.Combine(Data, "sensor-installed-version.txt");
+                File.WriteAllText(record, "1.0.0");
+                Tab(2);
+                NativeButton(1510);
+                Check(sensorNotice() && Element(1512).Name == "센서 도우미 업데이트", "CPU settings also offer the pending helper update");
+                NativeButton(1512);
+                Check(!sensorNotice() && Settings()["cpuTemperatureEnabled"]!.GetValue<bool>(), "Updating from CPU settings preserves an enabled temperature display");
+                foreach (string? installedVersion in new string?[] {"99.0.0", "100.0.0", null})
+                {
+                    if (installedVersion == null) File.Delete(record);
+                    else File.WriteAllText(record, installedVersion);
+                    Tab(2);
+                    Check(!sensorNotice() && Element(1512).Name == "센서 도우미 설치 / 복구", "CPU settings keep the ordinary setup action: " + (installedVersion ?? "not installed"));
+                    Tab(4);
+                    Check(!sensorNotice() && !IsWindowVisible(GetDlgItem(Window.Properties.NativeWindowHandle,1512)), "No helper update offered: " + (installedVersion ?? "not installed"));
+                }
+            }
         }
         Quit(app!); app=null;
     }

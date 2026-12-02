@@ -7,8 +7,15 @@ Unicode true
 !include FileFunc.nsh
 !include WordFunc.nsh
 !define SENSOR_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\TemposSensors"
+!define SENSOR_VERSION "1.0.1"
 Name "Tempos 센서 도우미"
 OutFile "${SENSOR_OUT}"
+VIProductVersion "${SENSOR_VERSION}.0"
+VIAddVersionKey /LANG=1042 "ProductName" "Tempos 센서 도우미"
+VIAddVersionKey /LANG=1042 "FileDescription" "Tempos CPU 온도 센서 도우미 설치"
+VIAddVersionKey /LANG=1042 "FileVersion" "${SENSOR_VERSION}"
+VIAddVersionKey /LANG=1042 "ProductVersion" "${SENSOR_VERSION}"
+VIAddVersionKey /LANG=1042 "LegalCopyright" "Tempos contributors"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 ShowInstDetails show
@@ -79,7 +86,6 @@ Section
   ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "${SENSOR_KEY}" "DisplayName" "Tempos 센서 도우미"
-  WriteRegStr HKLM "${SENSOR_KEY}" "DisplayVersion" "1.0.0"
   WriteRegStr HKLM "${SENSOR_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${SENSOR_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKLM "${SENSOR_KEY}" "NoModify" 1
@@ -92,7 +98,7 @@ Section
     ExecWait '"$PLUGINSDIR\PawnIO_setup.exe" -install -silent' $0
     ${If} $0 == 3010
       SetErrorLevel 3010
-      MessageBox MB_OK "Windows 재시작 후 Tempos 설정에서 센서 도우미 설치 / 복구를 실행하세요." /SD IDOK
+      MessageBox MB_OK "Windows를 재시작한 뒤 Tempos 설정에서 센서 도우미 설치를 다시 진행해 주세요." /SD IDOK
       Quit
     ${ElseIf} $0 != 0
       SetErrorLevel $0
@@ -103,6 +109,12 @@ Section
   ${If} $0 != 0
     SetErrorLevel $0
     Abort "센서 서비스 시작 실패. 설치 / 복구로 다시 시도할 수 있습니다."
+  ${EndIf}
+  ClearErrors
+  WriteRegStr HKLM "${SENSOR_KEY}" "DisplayVersion" "${SENSOR_VERSION}"
+  ${If} ${Errors}
+    SetErrorLevel 5
+    Abort "센서 도우미 설치 버전 기록 실패"
   ${EndIf}
   SetErrorLevel 0
 SectionEnd

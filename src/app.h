@@ -54,8 +54,10 @@ private:
   void findLocation();
   void applyLocation(LocationResult);
   void weatherControls();
+  void refreshSensorUpdate();
   void sensorControls();
-  void startSensorSetup(bool removing);
+  enum class SensorAction { Install, Update, Remove };
+  void startSensorSetup(SensorAction);
   void completeSensorSetup(DWORD result);
   bool applyControls();
   std::optional<Widget> editorValue(int &field, std::wstring &error);
@@ -136,7 +138,9 @@ private:
   bool afterUpdate_ = false, installRequested_ = false, updateNotified_ = false;
   std::wstring updateInstallError_;
   HANDLE sensorSetup_{};
-  bool sensorRemoving_ = false;
+  SensorAction sensorAction_ = SensorAction::Install;
+  std::string sensorBundleVersion_;
+  std::wstring sensorUpdateNotice_;
   UINT settingsDpi_ = 96;
   int tab_ = 0;
   bool trayAdded_ = false;
